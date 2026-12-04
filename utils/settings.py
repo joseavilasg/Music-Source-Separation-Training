@@ -83,7 +83,7 @@ def parse_args_train(dict_args: Union[argparse.Namespace, Dict, None]) -> argpar
                         choices=['k_sdr', 'sdr', 'l1_freq', 'si_sdr', 'log_wmse', 'aura_stft', 'aura_mrstft', 'bleedless',
                                  'fullness', 'l1_snr'], help='List of metrics to use.')
     parser.add_argument("--metric_for_scheduler", default="sdr",
-                        choices=['k_sdr','sdr', 'l1_freq', 'si_sdr', 'log_wmse', 'aura_stft', 'aura_mrstft', 'bleedless',
+                        choices=['k_sdr', 'sdr', 'l1_freq', 'si_sdr', 'log_wmse', 'aura_stft', 'aura_mrstft', 'bleedless',
                                  'fullness', 'l1_snr'], help='Metric which will be used for scheduler.')
     parser.add_argument("--train_lora_peft", action='store_true', help="Training with LoRA from peft")
     parser.add_argument("--train_lora_loralib", action='store_true', help="Training with LoRA from loralib")
@@ -166,7 +166,6 @@ def parse_args_valid(dict_args: Union[Dict, None]) -> argparse.Namespace:
                                  'fullness', 'l1_snr'], help='List of metrics to use.')
     parser.add_argument("--lora_checkpoint_peft", type=str, default='', help="Initial checkpoint to LoRA weights")
     parser.add_argument("--lora_checkpoint_loralib", type=str, default='', help="Initial checkpoint to LoRA weights")
-
 
     if dict_args is not None:
         args = parser.parse_args([])
@@ -302,6 +301,17 @@ def get_model_from_config(model_type: str, config_path: str) -> Tuple[nn.Module,
     """
 
     config = load_config(model_type, config_path)
+    # Normalize config.model: convert top-level lists to tuples so that
+    # constructors with tuple type-hints (e.g., freqs_per_bands) accept them.
+    config_model_dict = None
+    try:
+        if hasattr(config, 'model') and config.model is not None:
+            config_model_dict = dict(config.model)
+            for k, v in list(config_model_dict.items()):
+                if isinstance(v, list):
+                    config_model_dict[k] = tuple(v)
+    except Exception:
+        config_model_dict = None
     if 'model_type' in config.training:
         model_type = config.training.model_type
     if model_type == 'mdx23c':
@@ -318,22 +328,22 @@ def get_model_from_config(model_type: str, config_path: str) -> Tuple[nn.Module,
         model = Torchseg_Net(config)
     elif model_type == 'mel_band_roformer':
         from models.bs_roformer import MelBandRoformer
-        model = MelBandRoformer(**dict(config.model))
+        model = MelBandRoformer(**(config_model_dict or dict(config.model)))
     elif model_type == 'mel_band_conformer':
         from models.bs_roformer import MelBandConformer
-        model = MelBandConformer(**dict(config.model))
+        model = MelBandConformer(**(config_model_dict or dict(config.model)))
     elif model_type == 'mel_band_roformer_experimental':
         from models.bs_roformer.mel_band_roformer_experimental import MelBandRoformer
-        model = MelBandRoformer(**dict(config.model))
+        model = MelBandRoformer(**(config_model_dict or dict(config.model)))
     elif model_type == 'bs_roformer':
         from models.bs_roformer import BSRoformer
-        model = BSRoformer(**dict(config.model))
+        model = BSRoformer(**(config_model_dict or dict(config.model)))
     elif model_type == 'bs_conformer':
         from models.bs_roformer import BSConformer
-        model = BSConformer(**dict(config.model))
+        model = BSConformer(**(config_model_dict or dict(config.model)))
     elif model_type == 'bs_roformer_experimental':
         from models.bs_roformer.bs_roformer_experimental import BSRoformer
-        model = BSRoformer(**dict(config.model))
+        model = BSRoformer(**(config_model_dict or dict(config.model)))
     elif model_type == 'bs_mamba2':
         from models.bs_mamba2_code.bs_mamba2 import BSMamba2Model
         model = BSMamba2Model(**dict(config.model))
@@ -358,6 +368,9 @@ def get_model_from_config(model_type: str, config_path: str) -> Tuple[nn.Module,
     elif model_type == 'apollo':
         from models.look2hear.models import BaseModel
         model = BaseModel.apollo(**config.model)
+    elif model_type == 'bs_mamba2':
+        from models.ts_bs_mamba2 import Separator
+        model = Separator(**config.model)
     elif model_type == 'experimental_mdx23c_stht':
         from models.mdx23c_tfc_tdf_v3_with_STHT import TFC_TDF_net
         model = TFC_TDF_net(config)
@@ -435,6 +448,7 @@ def logging(logs: List[str], text: str, verbose_logging: bool = False) -> Union[
         if verbose_logging:
             logs.append(text)
     return logs
+
 
 def write_results_in_file(store_dir: str, logs: List[str]) -> None:
     """
